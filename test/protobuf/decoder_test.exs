@@ -47,6 +47,33 @@ defmodule Protobuf.DecoderTest do
     end
   end
 
+  test "raises for 32-bit and 64-bit values cut short" do
+    # TestMsg.Foo has b as fixed64 (field 2) and d as float (field 5)
+    assert_raise Protobuf.DecodeError,
+                 "insufficient data decoding field b, expected <<100, 0, 0>> to be at least 8 bytes",
+                 fn -> decode(<<17, 100, 0, 0>>, TestMsg.Foo) end
+
+    assert_raise Protobuf.DecodeError,
+                 "insufficient data decoding field d, expected <<0, 0>> to be at least 4 bytes",
+                 fn -> decode(<<45, 0, 0>>, TestMsg.Foo) end
+
+    # Field 99 is unknown, with wire type 1 (64 bits)
+    assert_raise Protobuf.DecodeError, ~r{insufficient data decoding field_number 99}, fn ->
+      decode(<<153, 6, 0, 0>>, TestMsg.Foo)
+    end
+  end
+
+  test "raises for packed 32-bit and 64-bit values cut short" do
+    # repeated_fixed32 is field 23 and repeated_fixed64 is field 28, both with wire type 2
+    assert_raise Protobuf.DecodeError, ~r{insufficient data decoding packed fixed32}, fn ->
+      decode(<<186, 1, 5, 1, 0, 0, 0, 2>>, TestMsg.Scalars)
+    end
+
+    assert_raise Protobuf.DecodeError, ~r{insufficient data decoding packed fixed64}, fn ->
+      decode(<<226, 1, 3, 1, 0, 0>>, TestMsg.Scalars)
+    end
+  end
+
   test "skips unknown string fields" do
     struct = decode(<<8, 42, 45, 0, 0, 247, 66>>, TestMsg.Foo)
     assert struct == %TestMsg.Foo{a: 42, d: 123.5}
@@ -297,6 +324,13 @@ defmodule Protobuf.DecoderTest do
     test "raises when finishes with a group still open" do
       assert_raise Protobuf.DecodeError, "cannot decode binary data", fn ->
         decode(<<19>>, TestMsg.Foo)
+      end
+    end
+
+    test "raises when a length-delimited field in a group is cut short" do
+      # field number 2, wire type 3, then field number 3, wire type 2, length 5
+      assert_raise Protobuf.DecodeError, "insufficient data for skipping 40 bits", fn ->
+        decode(<<19, 26, 5, "ab">>, TestMsg.Foo)
       end
     end
 
