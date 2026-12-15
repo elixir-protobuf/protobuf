@@ -14,6 +14,17 @@ defmodule Protobuf.ConformanceRegressionsTest do
       assert proto_input |> message_mod.decode() |> message_mod.encode() == proto_input
     end
 
+    @tag conformance_input: ~S|\212\023)\n#type.googleapis.com/unknown.Message\022\002\010\001|
+    test "Required.Proto3.ProtobufInput.AnyUnknownTypeUrl.JsonOutput",
+         %{proto_input: proto_input, message_mod: message_mod} do
+      assert {:error, %Protobuf.JSON.EncodeError{} = error} =
+               proto_input
+               |> message_mod.decode()
+               |> Protobuf.JSON.encode()
+
+      assert Exception.message(error) =~ "unknown type_url for Google.Protobuf.Any"
+    end
+
     @tag conformance_input: ~S(\001DEADBEEF)
     test "Required.Proto3.ProtobufInput.IllegalZeroFieldNum_Case_0",
          %{proto_input: proto_input, message_mod: message_mod} do

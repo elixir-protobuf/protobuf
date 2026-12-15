@@ -164,7 +164,13 @@ defmodule Protobuf.JSON.Encode do
   end
 
   def encodable(%mod{} = struct, opts) when mod == Google.Protobuf.Any do
-    message_mod = Protobuf.Any.type_url_to_module(struct.type_url)
+    message_mod =
+      try do
+        Protobuf.Any.type_url_to_module(struct.type_url)
+      rescue
+        ArgumentError ->
+          throw({:unknown_any_type_url, struct.type_url})
+      end
 
     value_to_encode =
       struct.value
