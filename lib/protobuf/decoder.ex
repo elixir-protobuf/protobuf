@@ -151,13 +151,23 @@ defmodule Protobuf.Decoder do
   end
 
   defp handle_field(<<bin::bits>>, field_number, wire_32bits(), message, props, nesting) do
-    <<value::bits-32, rest::bits>> = bin
-    handle_value(rest, field_number, wire_32bits(), value, message, props, nesting)
+    case bin do
+      <<value::bits-32, rest::bits>> ->
+        handle_value(rest, field_number, wire_32bits(), value, message, props, nesting)
+
+      _ ->
+        raise_insufficient_data(bin, 4, field_number, props)
+    end
   end
 
   defp handle_field(<<bin::bits>>, field_number, wire_64bits(), message, props, nesting) do
-    <<value::bits-64, rest::bits>> = bin
-    handle_value(rest, field_number, wire_64bits(), value, message, props, nesting)
+    case bin do
+      <<value::bits-64, rest::bits>> ->
+        handle_value(rest, field_number, wire_64bits(), value, message, props, nesting)
+
+      _ ->
+        raise_insufficient_data(bin, 8, field_number, props)
+    end
   end
 
   defp handle_field(_bin, _field_number, wire_type, _message, _props, _nesting) do
@@ -218,8 +228,7 @@ defmodule Protobuf.Decoder do
   end
 
   defdecoderp skip_delimited(message, props, groups, nesting) do
-    <<_skip::bytes-size(^value), rest::bits>> = rest
-    skip_field(rest, message, props, groups, nesting)
+    rest |> skip_bits(value * 8) |> skip_field(message, props, groups, nesting)
   end
 
   defp skip_bits(binary, length) do
@@ -240,18 +249,22 @@ defmodule Protobuf.Decoder do
       <<bytes::bytes-size(^value), rest::bits>> = rest
       handle_value(rest, field_number, wire_delimited(), bytes, message, props, nesting)
     else
-      field =
-        case props.field_props do
-          %{^field_number => %{name_atom: field_name}} -> "field #{field_name}"
-          _ -> "field_number #{field_number}"
-        end
-
-      msg =
-        "insufficient data decoding #{field}, " <>
-          "expected #{inspect(rest)} to be at least #{value} bytes"
-
-      raise Protobuf.DecodeError, message: msg
+      raise_insufficient_data(rest, value, field_number, props)
     end
+  end
+
+  defp raise_insufficient_data(bin, expected_bytes, field_number, props) do
+    field =
+      case props.field_props do
+        %{^field_number => %{name_atom: field_name}} -> "field #{field_name}"
+        _ -> "field_number #{field_number}"
+      end
+
+    msg =
+      "insufficient data decoding #{field}, " <>
+        "expected #{inspect(bin)} to be at least #{expected_bytes} bytes"
+
+    raise Protobuf.DecodeError, message: msg
   end
 
   defp handle_value(<<rest::bits>>, field_number, wire_type, value, message, props, nesting) do
@@ -480,11 +493,25 @@ defmodule Protobuf.Decoder do
 
   defp decode_fixed32(<<>>, _type, acc), do: acc
 
+  defp decode_fixed32(<<bin::bits>>, type, _acc) do
+    raise Protobuf.DecodeError,
+      message:
+        "insufficient data decoding packed #{type}, " <>
+          "expected #{inspect(bin)} to be at least 4 bytes"
+  end
+
   defp decode_fixed64(<<n::bits-64, bin::bits>>, type, acc) do
     decode_fixed64(bin, type, [Wire.decode(type, n) | acc])
   end
 
   defp decode_fixed64(<<>>, _type, acc), do: acc
+
+  defp decode_fixed64(<<bin::bits>>, type, _acc) do
+    raise Protobuf.DecodeError,
+      message:
+        "insufficient data decoding packed #{type}, " <>
+          "expected #{inspect(bin)} to be at least 8 bytes"
+  end
 
   defp reverse_repeated(message, [repeated_field | rest]) do
     message =
