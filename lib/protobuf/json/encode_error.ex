@@ -64,6 +64,12 @@ defmodule Protobuf.JSON.EncodeError do
     %__MODULE__{message: "unencodable field mask: #{inspect(mask)}"}
   end
 
+  def new({:unknown_any_type_url, type_url}) do
+    %__MODULE__{
+      message: "unknown type_url for Google.Protobuf.Any: #{inspect(type_url)}"
+    }
+  end
+
   def new({:bad_encoding, term}) do
     %__MODULE__{message: "bad encoding: #{inspect(term)}"}
   end
