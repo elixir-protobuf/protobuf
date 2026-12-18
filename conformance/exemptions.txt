@@ -26,7 +26,9 @@ Recommended.Proto2.JsonInput.FieldNameExtension.JsonOutput # only-on: latest
 Recommended.Proto2.ProtobufInput.ValidMessageSetEncoding.DuplicateDifferentTypeId.ProtobufOutput # only-on: latest
 Recommended.Proto2.ProtobufInput.ValidMessageSetEncoding.DuplicateValue.ProtobufOutput # only-on: latest
 Recommended.Proto2.ProtobufInput.ValidMessageSetEncoding.DuplicateValueOutOfOrder.ProtobufOutput # only-on: latest
+Recommended.Proto2.ProtobufInput.ValidMessageSetEncoding.SubmessageEncoding.Merge.ProtobufOutput # only-on: latest
 Recommended.Proto2.ProtobufInput.ValidMessageSetEncoding.SubmessageEncoding.NotUnknown.ProtobufOutput # only-on: latest
 Required.Proto2.ProtobufInput.MessageSetEncoding.UnknownExtension.ProtobufOutput # only-on: latest
+Required.Proto2.ProtobufInput.ValidMessageSetEncoding.DuplicateItems.ProtobufOutput # only-on: latest
 Required.Proto2.ProtobufInput.ValidMessageSetEncoding.OutOfOrderGroupsEntries.ProtobufOutput # only-on: latest
 Required.Proto2.ProtobufInput.ValidMessageSetEncoding.ProtobufOutput # only-on: latest
