@@ -26,9 +26,114 @@ defmodule Protobuf.DecoderTest do
     assert struct == %TestMsg.Foo{a: 42, c: "str", d: 123.5}
   end
 
-  test "raises for wrong wire type" do
-    assert_raise Protobuf.DecodeError, ~r{wrong wire_type for field a: got 1, expected 0}, fn ->
-      decode(<<9, 42, 0, 0, 0, 0, 0, 0, 0>>, TestMsg.Foo)
+  describe "known field with mismatched wire type" do
+    test "scalar field encoded with a mismatched wire type is kept as an unknown field" do
+      # field 1 (int32 a) encoded as fixed64 and as length-delimited
+      bin = <<9, 42, 0, 0, 0, 0, 0, 0, 0, 10, 1, 5>>
+      struct = decode(bin, TestMsg.Foo)
+
+      assert struct.a == 0
+
+      assert Protobuf.get_unknown_fields(struct) == [
+               {1, wire_64bits(), <<42, 0, 0, 0, 0, 0, 0, 0>>},
+               {1, wire_delimited(), <<5>>}
+             ]
+
+      assert Protobuf.Encoder.encode(struct) == bin
+    end
+
+    test "delimited field encoded as varint is kept as unknown and surrounding fields still decode" do
+      # a = 42, then field 3 (string c) encoded as varint 0, then f = 7
+      bin = <<8, 42, 24, 0, 56, 7>>
+      struct = decode(bin, TestMsg.Foo)
+
+      assert struct.a == 42
+      assert struct.c == ""
+      assert struct.f == 7
+      assert Protobuf.get_unknown_fields(struct) == [{3, wire_varint(), 0}]
+
+      # Re-encoding encodes known fields first, then unknown fields, preserving all data
+      roundtripped = struct |> Protobuf.Encoder.encode() |> decode(TestMsg.Foo)
+      assert roundtripped == struct
+    end
+
+    test "valid and mismatched occurrences of the same field number both survive" do
+      # field 1 (int32 a) as fixed64, then field 1 as varint 42
+      bin = <<9, 1, 0, 0, 0, 0, 0, 0, 0, 8, 42>>
+      struct = decode(bin, TestMsg.Foo)
+
+      assert struct.a == 42
+
+      assert Protobuf.get_unknown_fields(struct) == [
+               {1, wire_64bits(), <<1, 0, 0, 0, 0, 0, 0, 0>>}
+             ]
+
+      roundtripped = struct |> Protobuf.Encoder.encode() |> decode(TestMsg.Foo)
+      assert roundtripped == struct
+    end
+
+    test "oneof field with a mismatched wire type does not overwrite the active oneof" do
+      # field 1 (int32 a) = 42, then field 2 (string b, in same oneof) as varint 7
+      bin = <<8, 42, 16, 7>>
+      struct = decode(bin, TestMsg.Oneof)
+
+      assert struct.first == {:a, 42}
+      assert Protobuf.get_unknown_fields(struct) == [{2, wire_varint(), 7}]
+      assert Protobuf.Encoder.encode(struct) == bin
+    end
+
+    test "packed repeated fields with mismatched wire types are kept as unknown fields" do
+      # field 10 (repeated int32 i, packed by default) as fixed32 and fixed64
+      bin = <<85, 1, 2, 3, 4, 81, 1, 2, 3, 4, 5, 6, 7, 8>>
+      struct = decode(bin, TestMsg.Foo)
+
+      assert struct.i == []
+
+      assert Protobuf.get_unknown_fields(struct) == [
+               {10, wire_32bits(), <<1, 2, 3, 4>>},
+               {10, wire_64bits(), <<1, 2, 3, 4, 5, 6, 7, 8>>}
+             ]
+
+      assert Protobuf.Encoder.encode(struct) == bin
+
+      # field 23 (repeated_fixed32) as fixed64 and varint; field 28 (repeated_fixed64) as fixed32
+      f23_fixed64 = Protobuf.Encoder.encode_fnum(23, wire_64bits()) <> <<1, 0, 0, 0, 2, 0, 0, 0>>
+      f23_varint = Protobuf.Encoder.encode_fnum(23, wire_varint()) <> <<42>>
+      f28_fixed32 = Protobuf.Encoder.encode_fnum(28, wire_32bits()) <> <<1, 2, 3, 4>>
+      scalars_bin = f23_fixed64 <> f23_varint <> f28_fixed32
+
+      scalars = decode(scalars_bin, TestMsg.Scalars)
+
+      assert scalars.repeated_fixed32 == []
+      assert scalars.repeated_fixed64 == []
+
+      assert Protobuf.get_unknown_fields(scalars) == [
+               {23, wire_64bits(), <<1, 0, 0, 0, 2, 0, 0, 0>>},
+               {23, wire_varint(), 42},
+               {28, wire_32bits(), <<1, 2, 3, 4>>}
+             ]
+
+      assert Protobuf.Encoder.encode(scalars) == scalars_bin
+    end
+
+    test "repeated numeric fields accept both packed and unpacked encodings alongside mismatches" do
+      # field 10 (packed repeated int32 i) unpacked + field 8 (unpacked repeated int32 g) packed + mismatch
+      bin = <<80, 5, 80, 6, 66, 2, 7, 8, 69, 1, 2, 3, 4>>
+      struct = decode(bin, TestMsg.Foo)
+
+      assert struct.i == [5, 6]
+      assert struct.g == [7, 8]
+      assert Protobuf.get_unknown_fields(struct) == [{8, wire_32bits(), <<1, 2, 3, 4>>}]
+    end
+
+    test "map entry key or value with mismatched wire type falls back to default" do
+      # field 13 (map<string, int32> l): key = "k", value (int32) as fixed32
+      struct = decode(<<106, 8, 10, 1, ?k, 21, 1, 0, 0, 0>>, TestMsg.Foo)
+      assert struct.l == %{"k" => 0}
+
+      # field 13 (map<string, int32> l): key (string) as varint 1, value = 42
+      struct = decode(<<106, 4, 8, 1, 16, 42>>, TestMsg.Foo)
+      assert struct.l == %{"" => 42}
     end
   end
 

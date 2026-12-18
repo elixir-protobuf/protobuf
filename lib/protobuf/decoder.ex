@@ -269,12 +269,6 @@ defmodule Protobuf.Decoder do
 
   defp handle_value(<<rest::bits>>, field_number, wire_type, value, message, props, nesting) do
     case props.field_props do
-      %{^field_number => %FieldProps{packed?: true, name_atom: name_atom} = prop} ->
-        new_message =
-          update_in_message(message, name_atom, value, &value_for_packed/4, prop, nesting)
-
-        build_message(rest, new_message, props, nesting)
-
       %{^field_number => %FieldProps{wire_type: ^wire_type} = prop} ->
         key = field_key(prop, props)
 
@@ -283,10 +277,11 @@ defmodule Protobuf.Decoder do
 
         build_message(rest, new_message, props, nesting)
 
-      # Repeated fields of primitive numeric types can be "packed". Their packed? flag will be
-      # false, but they will be encoded as wire_delimited() one after the other. In proto2, this
-      # is explicit ([packed=true] option). In proto3, it's by default. See:
-      # https://developers.google.com/protocol-buffers/docs/encoding#packed
+      # Repeated fields of primitive numeric types can be "packed" (encoded as wire_delimited()
+      # one after the other) regardless of whether the schema marks them as packed?: true or
+      # false. Non-numeric repeated fields (strings, bytes, embedded messages) have
+      # wire_type == wire_delimited(), so they are already handled by the clause above. See:
+      # https://protobuf.dev/programming-guides/encoding/#packed
       %{^field_number => %FieldProps{repeated?: true, name_atom: name_atom} = prop}
       when wire_type == wire_delimited() ->
         new_message =
@@ -294,10 +289,8 @@ defmodule Protobuf.Decoder do
 
         build_message(rest, new_message, props, nesting)
 
-      %{^field_number => %FieldProps{wire_type: expected, name: field}} ->
-        raise DecodeError,
-          message: "wrong wire_type for field #{field}: got #{wire_type}, expected #{expected}"
-
+      # Unknown fields, extensions, and known fields whose wire type doesn't match the schema
+      # (kept as unknown fields to match C++, Java, Go, and upb).
       %{} ->
         %mod{__unknown_fields__: unknown_fields} = message
 
@@ -451,22 +444,7 @@ defmodule Protobuf.Decoder do
     if default?, do: val1, else: val2
   end
 
-  # The "packed" flag is, essentially, a suggestion. If a field says it's packed, it could be
-  # packed but it could also _not_ be. For this reason, here we're only decoding fields as packed
-  # if we get a binary. Otherwise, we already decoded the field, so we pass this down to
-  # value_for_field/4.
-  # Reference in the docs:
-  # https://developers.google.com/protocol-buffers/docs/encoding#packed
-  # Reference comment from @britto:
-  # https://github.com/elixir-protobuf/protobuf/pull/207#discussion_r758480828
-
-  defp value_for_packed(
-         bin,
-         current,
-         %FieldProps{type: type, wire_type: wire_type},
-         _nesting
-       )
-       when is_binary(bin) do
+  defp value_for_packed(bin, current, %FieldProps{type: type, wire_type: wire_type}, _nesting) do
     # List.wrap/1 wraps nil into [].
     current = List.wrap(current)
 
@@ -475,10 +453,6 @@ defmodule Protobuf.Decoder do
       wire_32bits() -> decode_fixed32(bin, type, current)
       wire_64bits() -> decode_fixed64(bin, type, current)
     end
-  end
-
-  defp value_for_packed(value, current, prop, nesting) do
-    value_for_field(value, current, prop, nesting)
   end
 
   defp decode_varints(<<>>, _type, acc), do: acc
