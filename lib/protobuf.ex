@@ -229,11 +229,12 @@ defmodule Protobuf do
 
   In Protobuf, you can decode a payload (for the same message) encoded with a different version of
   the schema for that message. This can result in, for example, the payload containing fields that
-  cannot be decoded correctly because they're not present in the schema used for decoding. These
-  fields are skipped, but in some cases you might wish to preserve them in order to re-encode
-  them, log them, or other. A common case is having to do "round-trips" with messages: you decode
-  a payload, update the resulting message somehow, and re-encode it for future use. In these
-  cases, you would probably want to re-encode the unknown fields to maintain symmetry.
+  cannot be decoded correctly because they're not present in the schema used for decoding or
+  because their wire type does not match the schema. These fields are skipped, but in some cases
+  you might wish to preserve them in order to re-encode them, log them, or other. A common case is
+  having to do "round-trips" with messages: you decode a payload, update the resulting message
+  somehow, and re-encode it for future use. In these cases, you would probably want to re-encode
+  the unknown fields to maintain symmetry.
 
   The returned value of this function is a list of `{field_number, wire_type, field_value}` tuples where
   `field_number` is the number of the unknown field in the schema used for its encoding and
