@@ -3,9 +3,9 @@ defmodule Protobuf.ProtobufTest do
   import Protobuf, only: [is_protobuf_message: 1]
 
   test "load_extensions/0 is a noop" do
-    assert loaded_extensions() == 19
+    assert loaded_extensions() == 24
     Protobuf.load_extensions()
-    assert loaded_extensions() == 19
+    assert loaded_extensions() == 24
   end
 
   describe "encode/1" do

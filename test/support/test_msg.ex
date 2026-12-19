@@ -378,6 +378,11 @@ defmodule TestMsg do
 
     extend Ext.Foo1, :foo, 1047, optional: true, type: Ext.Options
     extend Ext.Foo1, :foo2, 1049, repeated: true, type: :uint32
+    extend Ext.Foo1, :repeated_fixed32, 1050, repeated: true, type: :fixed32
+    extend Ext.Foo1, :packed_uint32, 1051, repeated: true, packed: true, type: :uint32
+    extend Ext.Foo1, :repeated_fixed64, 1052, repeated: true, type: :fixed64
+    extend Ext.Foo1, :repeated_str, 1053, repeated: true, type: :string
+    extend Ext.Foo1, :repeated_options, 1054, repeated: true, type: Ext.Options
     extend Ext.Foo2, :bar, 1047, optional: true, type: :string
     extend Ext.Foo1, :"Parent.foo", 1048, optional: true, type: Ext.EnumFoo, enum: true
   end

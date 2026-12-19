@@ -35,6 +35,7 @@ defmodule Protobuf.Decoder do
     bin
     |> build_message(struct(module), props, nesting)
     |> reverse_repeated([:__unknown_fields__ | repeated_fields])
+    |> reverse_repeated_extensions()
     |> transform_module(module)
   end
 
@@ -289,20 +290,40 @@ defmodule Protobuf.Decoder do
 
         build_message(rest, new_message, props, nesting)
 
-      # Unknown fields, extensions, and known fields whose wire type doesn't match the schema
-      # (kept as unknown fields to match C++, Java, Go, and upb).
+      # Known fields whose wire type doesn't match the schema are kept as unknown fields
+      # (matching C++, Java, Go, and upb) without looking up extensions.
+      %{^field_number => _} ->
+        %{__unknown_fields__: unknown_fields} = message
+        new_field = {field_number, wire_type, value}
+        new_message = %{message | __unknown_fields__: [new_field | unknown_fields]}
+        build_message(rest, new_message, props, nesting)
+
       %{} ->
         %mod{__unknown_fields__: unknown_fields} = message
 
         new_message =
           case Protobuf.Extension.get_extension_props_by_tag(mod, field_number) do
-            {ext_mod, %{field_props: %FieldProps{} = prop}} ->
+            {ext_mod, %{field_props: %FieldProps{wire_type: ^wire_type} = prop}} ->
               current_value = Protobuf.Extension.get(message, ext_mod, prop.name_atom, nil)
               new_value = value_for_field(value, current_value, prop, nesting)
               Protobuf.Extension.put(mod, message, ext_mod, prop.name_atom, new_value)
 
-            # Unknown field (the list is reversed after decoding the whole message so that the
-            # order of the unknown fields is kept)
+            # Repeated numeric extensions can also be encoded as packed (wire_delimited()),
+            # regardless of whether the schema marks them as packed?: true or false. Non-numeric
+            # repeated extensions (strings, bytes, embedded messages) have
+            # wire_type == wire_delimited() and match the clause above.
+            {ext_mod, %{field_props: %FieldProps{repeated?: true} = prop}}
+            when wire_type == wire_delimited() ->
+              if value == <<>> do
+                message
+              else
+                current_value = Protobuf.Extension.get(message, ext_mod, prop.name_atom, nil)
+                new_value = value_for_packed(value, current_value, prop, nesting)
+                Protobuf.Extension.put(mod, message, ext_mod, prop.name_atom, new_value)
+              end
+
+            # Unknown field or extension with a mismatched wire type (the list is reversed after
+            # decoding the whole message so that the order of the unknown fields is kept).
             _ ->
               new_field = {field_number, wire_type, value}
               %{message | __unknown_fields__: [new_field | unknown_fields]}
@@ -501,6 +522,30 @@ defmodule Protobuf.Decoder do
   end
 
   defp reverse_repeated(message, []) do
+    message
+  end
+
+  defp reverse_repeated_extensions(%mod{__pb_extensions__: pb_exts} = message)
+       when map_size(pb_exts) > 0 do
+    reversed_exts =
+      Map.new(pb_exts, fn
+        {{ext_mod, field} = key, [_, _ | _] = values} ->
+          case Protobuf.Extension.get_extension_props(mod, ext_mod, field) do
+            %{field_props: %FieldProps{repeated?: true}} ->
+              {key, Enum.reverse(values)}
+
+            _ ->
+              {key, values}
+          end
+
+        entry ->
+          entry
+      end)
+
+    %{message | __pb_extensions__: reversed_exts}
+  end
+
+  defp reverse_repeated_extensions(message) do
     message
   end
 
