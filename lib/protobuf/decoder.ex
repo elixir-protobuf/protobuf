@@ -35,6 +35,7 @@ defmodule Protobuf.Decoder do
     bin
     |> build_message(struct(module), props, nesting)
     |> reverse_repeated([:__unknown_fields__ | repeated_fields])
+    |> reverse_repeated_extensions(module)
     |> transform_module(module)
   end
 
@@ -296,9 +297,18 @@ defmodule Protobuf.Decoder do
 
         new_message =
           case Protobuf.Extension.get_extension_props_by_tag(mod, field_number) do
-            {ext_mod, %{field_props: %FieldProps{} = prop}} ->
+            {ext_mod, %{field_props: %FieldProps{wire_type: ^wire_type} = prop}} ->
               current_value = Protobuf.Extension.get(message, ext_mod, prop.name_atom, nil)
               new_value = value_for_field(value, current_value, prop, nesting)
+              Protobuf.Extension.put(mod, message, ext_mod, prop.name_atom, new_value)
+
+            # Packed repeated numeric extensions arrive as wire_delimited(). Repeated
+            # extensions with a delimited wire type (strings, bytes, embedded messages)
+            # match the clause above, so only numeric extensions reach this clause.
+            {ext_mod, %{field_props: %FieldProps{repeated?: true} = prop}}
+            when wire_type == wire_delimited() ->
+              current_value = Protobuf.Extension.get(message, ext_mod, prop.name_atom, nil)
+              new_value = value_for_packed(value, current_value, prop, nesting)
               Protobuf.Extension.put(mod, message, ext_mod, prop.name_atom, new_value)
 
             # Unknown field (the list is reversed after decoding the whole message so that the
@@ -501,6 +511,30 @@ defmodule Protobuf.Decoder do
   end
 
   defp reverse_repeated(message, []) do
+    message
+  end
+
+  # Repeated extension values are prepended to lists while decoding, just like repeated
+  # top-level fields, so restore their wire order here. Extensions live under
+  # __pb_extensions__, keyed by {extension_module, field_name}.
+  defp reverse_repeated_extensions(%{__pb_extensions__: extensions} = message, module)
+       when is_map(extensions) and map_size(extensions) > 0 do
+    extensions =
+      Map.new(extensions, fn
+        {{ext_mod, field} = key, [_, _ | _] = values} ->
+          case Protobuf.Extension.get_extension_props(module, ext_mod, field) do
+            %{field_props: %FieldProps{repeated?: true}} -> {key, Enum.reverse(values)}
+            _ -> {key, values}
+          end
+
+        other ->
+          other
+      end)
+
+    %{message | __pb_extensions__: extensions}
+  end
+
+  defp reverse_repeated_extensions(message, _module) do
     message
   end
 
